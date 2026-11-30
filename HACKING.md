@@ -13,7 +13,8 @@ dependencies.
 | ------------------------ | --------------------------------------------------------------------------------------------- |
 | `server.mjs`             | HTTP server, SSE stream, and the API (`state`, `events`, `insights`, `prs`, `ended`, `focus`, `memo`, `exit`, `improve`, `resume`, `handoff`) |
 | `lib/collect.mjs`        | Finds running sessions, decides their state, maps them to terminal tabs, jumps tabs, sends notes, ends sessions |
-| `lib/terminals/`         | One file per terminal (`cmux.mjs`, `tmux.mjs`) and `index.mjs`, which detects them and picks where to open new sessions |
+| `lib/terminals/`         | One file per terminal (`cmux.mjs`, `tmux.mjs`, `vscode.mjs`) and `index.mjs`, which detects them and picks where to open new sessions |
+| `vscode/`                | The VS Code extension that `vscode.mjs` talks to, and `build-vsix.sh`, which packs it with `zip` |
 | `lib/improve.mjs`        | Writes an Improve Claude request to a file and opens a new tab that runs it                   |
 | `lib/ended.mjs`          | Lists and searches ended sessions, and opens them again with Resume or Hand off               |
 | `lib/transcript.mjs`     | Reads one conversation log incrementally and keeps its title, last exchange, and turns        |
@@ -27,8 +28,8 @@ dependencies.
 | `macos/build.sh`         | Builds `~/Applications/Chan to Yare.app` with `swiftc` and signs it ad hoc                    |
 | `launchd/`               | The template of the LaunchAgent that keeps the server running                                 |
 | `lib/launchd.mjs`        | Fills the LaunchAgent template and picks the node path; `bin/render-plist.mjs` and `bin/node-path.mjs` are their command lines for `install.sh` |
-| `install.sh`             | Checks prerequisites, registers the server with launchd, and builds and opens the app         |
-| `uninstall.sh`           | Removes the launchd job, its plist, and the app, and keeps `~/.config/cc-dashboard/`          |
+| `install.sh`             | Checks prerequisites, registers the server with launchd, installs the VS Code extension, and builds and opens the app |
+| `uninstall.sh`           | Removes the launchd job, its plist, the VS Code extension, and the app, and keeps `~/.config/cc-dashboard/` |
 | `demo/`                  | A server that serves the UI with dummy data, for the README screenshots                       |
 
 ## Running
@@ -101,14 +102,16 @@ terminal gets them.
 | -------- | --------------------------------- | ----- | ------------- | ------- |
 | cmux     | `CMUX_SURFACE_ID`                 | `select-workspace`, `focus-panel`, `open -a cmux` | `set-buffer`, `paste-buffer`, `send-key enter` | `new-workspace --command` |
 | tmux     | `TMUX` (socket path) and `TMUX_PANE` | `select-window`, `select-pane`, `switch-client`, then the outer terminal | `set-buffer`, `paste-buffer -p` (bracketed paste), `send-keys Enter` | `new-window`, then `send-keys` types the command |
+| VS Code  | `TERM_PROGRAM=vscode` and the tty | the extension's `terminal.show()`, then `<appRoot>/bin/code -r <workspace>` (or `open -a`) | the extension's `sendText`, wrapped in bracketed paste, then `\r` | the extension's `createTerminal`, then `sendText` |
 | others   | none                              | no    | no            | no      |
 
 Sessions in other terminals still show up with their state, last
 exchange, and analytics. Their Open, Send, and Exit buttons are disabled.
 
-- When both markers are present, tmux wins. A pane's processes can carry
+- The order is tmux, VS Code, cmux. A pane's processes can carry
   the `CMUX_SURFACE_ID` of the tab that started the tmux server, which is
-  not where the pane is shown now.
+  not where the pane is shown now. VS Code started from a cmux tab passes
+  that tab's `CMUX_SURFACE_ID` to its own terminals in the same way.
 - A tmux pane only counts when its `#{pane_tty}` is the session
   process's tty. Apps started from a pane (an editor's terminal, for
   example) inherit `TMUX` and `TMUX_PANE`, and without this check a note
@@ -118,7 +121,32 @@ exchange, and analytics. Their Open, Send, and Exit buttons are disabled.
 - After focusing a tmux pane, the server looks at the tmux client's
   process. If it runs in a cmux tab, that tab is focused. Otherwise its
   `TERM_PROGRAM` (iTerm, Terminal, Ghostty, WezTerm, VS Code) is brought to
-  the front with `open -a`.
+  the front with `open -a`. If it runs in a VS Code terminal and the
+  extension is installed, that terminal is shown.
+
+#### VS Code
+
+VS Code has no command line for choosing a terminal or typing into one,
+so `install.sh` installs a small extension (`chan-to-yare.companion`,
+in `vscode/`) into VS Code and Cursor. It has no dependencies and starts
+with the window (`onStartupFinished`).
+
+- Each window listens on `~/.config/cc-dashboard/vscode/<extension host
+  pid>.sock`. The folder is 0700 and the socket 0600. A connection carries
+  one JSON line each way: `list`, `focus`, `paste`, `enter`, or `launch`.
+- Every request carries the dashboard token, and the extension re-reads
+  `~/.config/cc-dashboard/token` to check it. Without it nothing is typed.
+- `paste` refuses control characters and wraps the text in bracketed
+  paste (`ESC[200~` … `ESC[201~`), so a note is never sent by the paste
+  alone. Enter is a separate `enter`.
+- Sessions are matched to terminals by tty. The extension returns each
+  terminal's shell pid, the server looks up its tty with `ps`, and Claude
+  runs on the same tty even when started through `npx` or a wrapper.
+- A socket that does not answer within a second (a crashed window) is
+  skipped and left in place.
+- A session whose process has `TERM_PROGRAM=vscode` but no reachable
+  terminal shows "Run ./install.sh, then reload the VS Code window"
+  instead of "No terminal tab found".
 
 ### Where new sessions open
 
@@ -134,6 +162,7 @@ chosen by `launcher` in `~/.config/cc-dashboard/config.json`:
 | `auto`   | The terminal with the most running sessions; cmux on a tie (the default) |
 | `cmux`   | cmux                                                                     |
 | `tmux`   | The tmux server with the most running sessions, or the default server    |
+| `vscode` | The VS Code window with the most running sessions, or the focused one    |
 | `none`   | Nowhere                                                                  |
 
 The file is read on every launch, so no restart is needed. When nothing
