@@ -1,0 +1,14 @@
+{
+  "name": "companion",
+  "displayName": "Chan to Yare companion",
+  "description": "Lets the Chan to Yare dashboard focus, type into, and open VS Code terminals running Claude Code.",
+  "publisher": "chan-to-yare",
+  "version": "0.1.0",
+  "license": "UNLICENSED",
+  "private": true,
+  "engines": { "vscode": "^1.75.0" },
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished"],
+  "extensionKind": ["ui"],
+  "capabilities": { "untrustedWorkspaces": { "supported": true } }
+}

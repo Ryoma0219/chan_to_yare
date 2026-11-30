@@ -244,6 +244,7 @@ function renderMarkdown(target, text) {
 
 const FAILURE = {
   'tab-not-found': 'No terminal tab found for this session',
+  'vscode-no-companion': 'Can’t reach this VS Code terminal. Run ./install.sh, then reload the VS Code window',
   'not-supported': 'This terminal cannot do that from here',
   'session-not-found': 'The session has ended',
   'session-waiting': 'Answer the prompt in the terminal first',
@@ -262,7 +263,7 @@ const tabLabel = (tab) => tab?.label ?? 'cmux';
 
 // Send / Remember / Exit を押せない理由
 function sendBlocked(s) {
-  if (!s.tab) return 'tab-not-found';
+  if (!s.tab) return s.tabHint ?? 'tab-not-found';
   if (!tabCan(s.tab).send) return 'not-supported';
   return s.state === 'ask' ? 'session-waiting' : null;
 }
@@ -576,7 +577,7 @@ function fillRow(row, s, now) {
   if (s.state !== 'dormant' && s.state !== 'fresh') drawTrack(refs.track, s, now);
   else refs.track.replaceChildren();
 
-  const jumpBlocked = !s.tab ? 'tab-not-found' : !tabCan(s.tab).focus ? 'not-supported' : null;
+  const jumpBlocked = !s.tab ? (s.tabHint ?? 'tab-not-found') : !tabCan(s.tab).focus ? 'not-supported' : null;
   refs.jump.disabled = Boolean(jumpBlocked);
   refs.jump.title = jumpBlocked ? FAILURE[jumpBlocked] : `Open “${s.tab.title || s.title}” in ${tabLabel(s.tab)}`;
 

@@ -25,4 +25,16 @@ fi
 # アプリが消えればログイン項目も働かなくなる
 rm -rf "$APP"
 
+# VS Code・Cursor の拡張を外す (入っていなければ何もしない)
+for cli in "$(command -v code 2>/dev/null || true)" \
+  "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+  "$(command -v cursor 2>/dev/null || true)" \
+  "/Applications/Cursor.app/Contents/Resources/app/bin/cursor"; do
+  [[ -n "$cli" && -x "$cli" ]] || continue
+  if "$cli" --list-extensions 2>/dev/null | grep -qx 'chan-to-yare.companion'; then
+    say "remove the editor extension with $cli"
+    "$cli" --uninstall-extension chan-to-yare.companion >/dev/null 2>&1 || true
+  fi
+done
+
 say "uninstalled. トークンと設定は ~/.config/cc-dashboard/ に残しています"

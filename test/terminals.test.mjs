@@ -7,6 +7,10 @@ import { execFileSync, execFile } from 'node:child_process';
 import { pickEnv, identify, identifyAll, sameTty, readEnvs, envKeys, chooseLauncher, manualCommand, launchIn, appForTermProgram } from '../lib/terminals/index.mjs';
 import cmux from '../lib/terminals/cmux.mjs';
 import tmux, { TMUX_BIN, parseKey } from '../lib/terminals/tmux.mjs';
+import { createVscode } from '../lib/terminals/vscode.mjs';
+import { createRequire } from 'node:module';
+import net from 'node:net';
+import { fakeVscode } from './helpers/fake-vscode.mjs';
 
 const SURFACE = '0A1B2C3D-0000-4000-8000-000000000001';
 const SOCKET = '/private/tmp/tmux-501/default';
@@ -44,7 +48,7 @@ test('pickEnv does not match a key that is only a suffix', () => {
 });
 
 test('env keys cover every backend', () => {
-  assert.deepEqual(new Set(envKeys()), new Set(['CMUX_SURFACE_ID', 'TMUX', 'TMUX_PANE']));
+  assert.deepEqual(new Set(envKeys()), new Set(['CMUX_SURFACE_ID', 'TMUX', 'TMUX_PANE', 'TERM_PROGRAM']));
 });
 
 test('identify: cmux', () => {
@@ -64,12 +68,26 @@ test('readEnvs reads the tty and only allowed keys', async () => {
   assert.deepEqual(envs.get(102), { env: { CMUX_SURFACE_ID: SURFACE }, tty: null });
 });
 
-test('identifyAll keeps every candidate in order, with the tty', () => {
-  const env = { CMUX_SURFACE_ID: SURFACE, TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
+test('identifyAll keeps the tty with each candidate', () => {
+  const env = { TERM_PROGRAM: 'vscode', TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
   assert.deepEqual(identifyAll(env, '/dev/ttys009'), [
     { backend: 'tmux', key: `%7@${SOCKET}`, tty: '/dev/ttys009' },
-    { backend: 'cmux', key: SURFACE, tty: '/dev/ttys009' },
+    { backend: 'vscode', key: '/dev/ttys009', tty: '/dev/ttys009' },
   ]);
+});
+
+test('identify: a cmux surface inside a tmux pane is never used', () => {
+  // tmux のペインのプロセスに残る CMUX_SURFACE_ID は、tmux サーバー (や、それを起動した VS Code) を
+  // 起動した cmux のタブのもの。tmux の一覧が取れなかったときにそこへ打ち込まないよう、候補にしない
+  const env = { TERM_PROGRAM: 'tmux', CMUX_SURFACE_ID: SURFACE, TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
+  assert.deepEqual(identifyAll(env, '/dev/ttys009').map((r) => r.backend), ['tmux']);
+  assert.equal(cmux.identify(env), null);
+});
+
+test('tmux listTabs returns null when no server answered, so the last list is kept', async () => {
+  const { run } = recorder(null);
+  assert.equal(await tmux.listTabs(run, [`%1@${SOCKET}`]), null);
+  assert.deepEqual(await tmux.listTabs(run, []), new Map());
 });
 
 test('a tmux pane only matches a process on the same tty', () => {
@@ -231,4 +249,150 @@ test('tmux end to end on a private server', { skip: TMUX_BIN ? false : 'tmux is 
   const after = await tmux.listTabs(realRun, [key]);
   assert.equal(after.size, before + 1);
   assert.ok([...after.values()].some((x) => x.title === 'launched'));
+});
+
+// ---- VS Code (lib/terminals/vscode.mjs) ----
+// 偽の拡張 (本物の handler.js と server.js に、偽の VS Code の API を渡したもの) を一時ディレクトリに立てる
+const requireCjs = createRequire(import.meta.url);
+const { createHandler } = requireCjs('../vscode/handler.js');
+const { listen } = requireCjs('../vscode/server.js');
+const VS_TOKEN = 'b'.repeat(64);
+
+async function vscodeFixture(t, windows) {
+  const base = fs.mkdtempSync('/tmp/ccd-vs-');
+  const dir = path.join(base, 'vscode');
+  const tokenFile = path.join(base, 'token');
+  fs.writeFileSync(tokenFile, `${VS_TOKEN}\n`);
+  const servers = [];
+  const fakes = [];
+  for (const [i, opts] of windows.entries()) {
+    const fake = fakeVscode(opts);
+    fakes.push(fake);
+    servers.push(await listen(path.join(dir, `${100 + i}.sock`), (req) => createHandler({ vscode: fake.vscode, token: () => VS_TOKEN }).handle(req)));
+  }
+  t.after(() => {
+    for (const s of servers) s.close();
+    fs.rmSync(base, { recursive: true, force: true });
+  });
+  return { base, dir, tokenFile, fakes, backend: createVscode({ dir, tokenFile, timeoutMs: 500 }) };
+}
+
+// ps -o pid=,tty= の偽物。pid -> tty の表を返す
+const psRun = (ttys, extra = () => '') =>
+  recorder((cmd, args) => (cmd === 'ps' ? args.at(-1).split(',').filter((p) => ttys[p]).map((p) => ` ${p} ${ttys[p]}`).join('\n') + '\n' : extra(cmd, args)));
+
+test('identify: vscode needs TERM_PROGRAM and a tty', () => {
+  assert.deepEqual(identifyAll({ TERM_PROGRAM: 'vscode' }, '/dev/ttys005'), [{ backend: 'vscode', key: '/dev/ttys005', tty: '/dev/ttys005' }]);
+  assert.deepEqual(identifyAll({ TERM_PROGRAM: 'vscode' }, null), []);
+  assert.deepEqual(identifyAll({ TERM_PROGRAM: 'tmux' }, '/dev/ttys005'), []);
+});
+
+test('identify: a cmux surface inherited by a VS Code terminal is never used', () => {
+  // cmux から起動した VS Code の端末には、起動元のタブの CMUX_SURFACE_ID が残る。
+  // それを候補に残すと、拡張とつながらないときに起動元の cmux のタブへ打ち込んでしまう
+  const refs = identifyAll({ TERM_PROGRAM: 'vscode', CMUX_SURFACE_ID: SURFACE }, '/dev/ttys005');
+  assert.deepEqual(refs.map((r) => r.backend), ['vscode']);
+  assert.equal(cmux.identify({ TERM_PROGRAM: 'vscode', CMUX_SURFACE_ID: SURFACE }), null);
+  assert.equal(cmux.identify({ TERM_PROGRAM: 'ghostty', CMUX_SURFACE_ID: SURFACE }), SURFACE);
+});
+
+test('vscode is available only while a window listens', async (t) => {
+  const base = fs.mkdtempSync('/tmp/ccd-vs-');
+  t.after(() => fs.rmSync(base, { recursive: true, force: true }));
+  const dir = path.join(base, 'vscode');
+  assert.equal(createVscode({ dir }).available(), false);
+  fs.mkdirSync(dir);
+  fs.writeFileSync(path.join(dir, '1.sock'), '');
+  assert.equal(createVscode({ dir }).available(), true);
+});
+
+test('vscode listTabs maps shell ttys to terminals', async (t) => {
+  const { backend } = await vscodeFixture(t, [{}]);
+  const { run } = psRun({ 11: 'ttys005', 12: 'ttys006' });
+  const tabs = await backend.listTabs(run);
+  const tab = tabs.get('/dev/ttys005');
+  assert.equal(tab.id, 11);
+  assert.equal(tab.title, 'zsh');
+  assert.equal(tab.group, 'w');
+  assert.equal(tab.tty, '/dev/ttys005');
+  assert.equal(tabs.get('/dev/ttys006').id, 12);
+});
+
+test('vscode ignores a socket that does not answer', async (t) => {
+  const { dir, backend } = await vscodeFixture(t, [{}]);
+  fs.writeFileSync(path.join(dir, 'dead.sock'), '');
+  const mute = net.createServer(() => {});
+  await new Promise((r) => mute.listen(path.join(dir, 'mute.sock'), r));
+  t.after(() => mute.close());
+  const { run } = psRun({ 11: 'ttys005', 12: 'ttys006' });
+  const started = Date.now();
+  const tabs = await backend.listTabs(run);
+  assert.ok(Date.now() - started < 1500);
+  assert.deepEqual([...tabs.keys()].sort(), ['/dev/ttys005', '/dev/ttys006']);
+});
+
+test('vscode paste and enter reach the right terminal', async (t) => {
+  const { backend, fakes } = await vscodeFixture(t, [{}]);
+  const { run } = psRun({ 11: 'ttys005', 12: 'ttys006' });
+  const tab = (await backend.listTabs(run)).get('/dev/ttys005');
+  assert.equal(await backend.paste(run, tab, 'hi'), true);
+  assert.equal(await backend.pressEnter(run, tab), true);
+  assert.deepEqual(fakes[0].sent.get(11), [['\x1b[200~hi\x1b[201~', false], ['\r', false]]);
+  assert.deepEqual(fakes[0].sent.get(12), []);
+});
+
+test('vscode requests carry the token', async (t) => {
+  const { backend, tokenFile, fakes } = await vscodeFixture(t, [{}]);
+  const { run } = psRun({ 11: 'ttys005' });
+  const tab = (await backend.listTabs(run)).get('/dev/ttys005');
+  fs.writeFileSync(tokenFile, `${'c'.repeat(64)}\n`);
+  assert.equal(await backend.paste(run, tab, 'hi'), false);
+  assert.deepEqual(fakes[0].sent.get(11), []);
+});
+
+test('vscode focus raises the window with the editor CLI', async (t) => {
+  const appRoot = fs.mkdtempSync('/tmp/ccd-app-');
+  t.after(() => fs.rmSync(appRoot, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(appRoot, 'bin'));
+  fs.writeFileSync(path.join(appRoot, 'bin', 'code'), '');
+  const { backend, fakes } = await vscodeFixture(t, [{ appRoot }]);
+  const { calls, run } = psRun({ 11: 'ttys005', 12: 'ttys006' });
+  const tab = (await backend.listTabs(run)).get('/dev/ttys006');
+  assert.equal(await backend.focus(run, tab), true);
+  assert.deepEqual(fakes[0].shown, [[12, false]]);
+  assert.deepEqual(calls.at(-1), { cmd: path.join(appRoot, 'bin', 'code'), args: ['-r', '/w'] });
+});
+
+test('vscode focus falls back to the app without a workspace', async (t) => {
+  const { backend } = await vscodeFixture(t, [{ folder: null }]);
+  const { calls, run } = psRun({ 11: 'ttys005' });
+  const tab = (await backend.listTabs(run)).get('/dev/ttys005');
+  assert.equal(await backend.focus(run, tab), true);
+  assert.deepEqual(calls.at(-1), { cmd: 'open', args: ['-a', 'Visual Studio Code'] });
+});
+
+test('vscode launch picks the window with the most sessions', async (t) => {
+  const cwd = fs.mkdtempSync('/tmp/ccd-cwd-');
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const { backend, fakes } = await vscodeFixture(t, [
+    { terminals: [[11, 'a']], focused: true },
+    { terminals: [[21, 'b'], [22, 'c']], focused: false },
+  ]);
+  const { run } = psRun({ 11: 'ttys001', 21: 'ttys002', 22: 'ttys003' });
+  assert.equal(await backend.launch(run, { name: 'n', cwd, command: ' claude' }, ['/dev/ttys002', '/dev/ttys003']), true);
+  assert.deepEqual(fakes[0].created, []);
+  assert.deepEqual(fakes[1].created, [{ name: 'n', cwd }]);
+});
+
+test('vscode launch falls back to the focused window', async (t) => {
+  const cwd = fs.mkdtempSync('/tmp/ccd-cwd-');
+  t.after(() => fs.rmSync(cwd, { recursive: true, force: true }));
+  const { backend, fakes } = await vscodeFixture(t, [
+    { terminals: [[11, 'a']], focused: false },
+    { terminals: [[21, 'b']], focused: true },
+  ]);
+  const { run } = psRun({ 11: 'ttys001', 21: 'ttys002' });
+  assert.equal(await backend.launch(run, { name: 'n', cwd, command: ' claude' }, []), true);
+  assert.deepEqual(fakes[0].created, []);
+  assert.equal(fakes[1].created.length, 1);
 });

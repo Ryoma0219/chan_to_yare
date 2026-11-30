@@ -46,7 +46,7 @@ The name is Japanese for "do it properly."
 - Sessions are sorted by whose turn it is: Your turn, Claude's turn, and untouched for 12+ hours.
 - Each row says why the session is waiting (a question, a plan, a tool approval) or what Claude is running.
 - A 3-hour track shows when Claude worked and how long it has waited on you.
-- Open a row to read the last exchange, send a note, or end the session. Open jumps to its tab in cmux or tmux.
+- Open a row to read the last exchange, send a note, or end the session. Open jumps to its tab in cmux, tmux, or VS Code.
 
 ### Last 7 days
 
@@ -111,10 +111,15 @@ sending it a note, ending it, and opening new sessions need one of these:
 | ------------------------------------------------- | :--------------: | :------------------------------: |
 | [cmux](https://github.com/manaflow-ai/cmux)       |        ✅        |                ✅                |
 | [tmux](https://github.com/tmux/tmux), in any app  |        ✅        |                ✅                |
-| Others (iTerm2, Terminal, Ghostty, VS Code, ...)  |        ❌        |   Copy the command and run it    |
+| VS Code and Cursor terminals (needs the extension) |        ✅        |                ✅                |
+| Others (iTerm2, Terminal, Ghostty, ...)           |        ❌        |   Copy the command and run it    |
+
+`install.sh` puts a small extension into VS Code and Cursor when it finds
+them. Reload the open windows once afterwards (Developer: Reload Window).
+The extension only talks to the dashboard, and only with its token.
 
 New sessions open in the terminal with the most running sessions. To pick
-one, write `{ "launcher": "tmux" }` (or `"cmux"`) to
+one, write `{ "launcher": "tmux" }` (or `"cmux"`, `"vscode"`) to
 `~/.config/cc-dashboard/config.json`.
 
 To run the server by hand while developing, see [HACKING.md](HACKING.md).

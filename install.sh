@@ -86,8 +86,38 @@ if [[ -z "$ok" ]]; then
   die "サーバーが起動しませんでした。ログ: $LOG"
 fi
 
-# 10. アプリをビルドして開く (初回起動でログイン項目に自分を登録する)
+# 10. VS Code・Cursor に拡張を入れる (VS Code の端末で動くセッションを開く・送る・終えるため)
+editor_clis() {
+  local seen="" cli real
+  for cli in "$(command -v code 2>/dev/null || true)" \
+    "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code" \
+    "$(command -v cursor 2>/dev/null || true)" \
+    "/Applications/Cursor.app/Contents/Resources/app/bin/cursor"; do
+    [[ -n "$cli" && -x "$cli" ]] || continue
+    real="$(realpath "$cli" 2>/dev/null || echo "$cli")"
+    [[ "$seen" == *"|$real|"* ]] && continue
+    seen="$seen|$real|"
+    printf '%s\n' "$cli"
+  done
+}
+VSIX="$(mktemp -d)/chan-to-yare-companion.vsix"
+installed_ext=""
+if ./vscode/build-vsix.sh "$VSIX"; then
+  while IFS= read -r cli; do
+    [[ -n "$cli" ]] || continue
+    say "install the editor extension with $cli"
+    if "$cli" --install-extension "$VSIX" --force >/dev/null; then installed_ext=1; else warn "$cli に拡張を入れられませんでした"; fi
+  done < <(editor_clis)
+else
+  warn "VS Code の拡張を組み立てられませんでした"
+fi
+rm -rf "$(dirname "$VSIX")"
+
+# 11. アプリをビルドして開く (初回起動でログイン項目に自分を登録する)
 ./macos/build.sh --open
 
 say "installed. サーバーとアプリはログイン時に自動で立ち上がります"
 say "更新: git pull && ./install.sh    削除: ./uninstall.sh"
+if [[ -n "$installed_ext" ]]; then
+  say "VS Code の端末から使うには、開いている VS Code のウィンドウで Developer: Reload Window を実行してください"
+fi
