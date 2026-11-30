@@ -138,7 +138,8 @@ exchange, and send it a note ("Send" or "Remember") without leaving the
 board. Sessions in Your turn have an Exit button that sends
 `/exit` (click twice). "Improve Claude", in the header or in a session's
 note box, opens a new session that changes how Claude behaves: its
-CLAUDE.md, skills, hooks, settings, or memory. When a session starts waiting on you, the app plays a sound once,
+CLAUDE.md, skills, hooks, settings, or memory. It starts in plan mode, so
+nothing changes until you approve its plan. When a session starts waiting on you, the app plays a sound once,
 posts a macOS notification, and updates the Dock badge.
 
 In the app, `⌘1` `⌘2` `⌘3` `⌘4` switch views and `⌘R` reloads.
