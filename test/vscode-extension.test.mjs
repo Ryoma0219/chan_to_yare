@@ -143,3 +143,57 @@ test('launch refuses a relative or missing folder, or a command with a newline',
   }
   assert.deepEqual(fake.created, []);
 });
+
+// ---- ソケット (vscode/server.js) ----
+import net from 'node:net';
+const { listen } = require('../vscode/server.js');
+
+function ask(sock, line) {
+  return new Promise((resolve, reject) => {
+    const c = net.connect(sock);
+    let buf = '';
+    c.on('data', (d) => (buf += d));
+    c.on('end', () => resolve(buf));
+    c.on('error', reject);
+    c.write(line);
+  });
+}
+
+const tmpSock = () => {
+  // macOS のソケットのパスは 104 バイトまで。os.tmpdir() は長いので /tmp を使う
+  const base = fs.mkdtempSync('/tmp/ccd-');
+  return { base, dir: path.join(base, 'vscode'), sock: path.join(base, 'vscode', '1.sock') };
+};
+
+test('listen answers one JSON line per connection', async (t) => {
+  const { base, sock } = tmpSock();
+  const got = [];
+  const server = await listen(sock, async (req) => (got.push(req), { ok: true, echo: req.op }));
+  t.after(() => (server.close(), fs.rmSync(base, { recursive: true, force: true })));
+  assert.equal(await ask(sock, '{"op":"ping"}\n'), '{"ok":true,"echo":"ping"}\n');
+  assert.deepEqual(got, [{ op: 'ping' }]);
+});
+
+test('socket and folder are private', async (t) => {
+  const { base, dir, sock } = tmpSock();
+  const server = await listen(sock, async () => ({ ok: true }));
+  t.after(() => (server.close(), fs.rmSync(base, { recursive: true, force: true })));
+  assert.equal(fs.statSync(dir).mode & 0o777, 0o700);
+  assert.equal(fs.statSync(sock).mode & 0o777, 0o600);
+});
+
+test('a broken line gets bad-request', async (t) => {
+  const { base, sock } = tmpSock();
+  const server = await listen(sock, async () => ({ ok: true }));
+  t.after(() => (server.close(), fs.rmSync(base, { recursive: true, force: true })));
+  assert.equal(await ask(sock, 'not json\n'), '{"ok":false,"error":"bad-request"}\n');
+});
+
+test('a stale socket file is replaced', async (t) => {
+  const { base, dir, sock } = tmpSock();
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(sock, 'stale');
+  const server = await listen(sock, async () => ({ ok: true }));
+  t.after(() => (server.close(), fs.rmSync(base, { recursive: true, force: true })));
+  assert.equal(await ask(sock, '{}\n'), '{"ok":true}\n');
+});
