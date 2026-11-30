@@ -18,10 +18,15 @@ const fail = (error) => ({ ok: false, error });
 const isPid = (v) => Number.isInteger(v) && v > 0;
 const isText = (v, max) => typeof v === 'string' && v.length > 0 && v.length <= max;
 
+// サーバーが `code -r <パス>` でこのウィンドウを前に出すためのパス。
+// code -r は、そのパスを開いているウィンドウがないと、最後に使ったウィンドウの中身を置き換える。
+// 確実にこのウィンドウに当たるもの (保存したワークスペースファイルか、手元のフォルダ 1 つだけ) 以外は null
 function workspacePath(vscode) {
+  if (vscode.env.remoteName) return null;
   const file = vscode.workspace.workspaceFile;
-  if (file && file.scheme === 'file') return file.fsPath;
-  return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
+  if (file) return file.scheme === 'file' ? file.fsPath : null;
+  const folders = vscode.workspace.workspaceFolders ?? [];
+  return folders.length === 1 && folders[0].uri.scheme === 'file' ? folders[0].uri.fsPath : null;
 }
 
 // シェルがまだ起動していない端末の processId は、起動するまで決まらない
@@ -59,7 +64,10 @@ function createHandler({ vscode, token, fs = nodeFs, pidTimeoutMs = 300 }) {
 
   const ops = {
     async list() {
-      const terminals = (await terminalsWithPid()).map(({ terminal, pid }) => ({ pid, name: terminal.name }));
+      // リモート (SSH、Dev Containers) の端末の pid はリモートのもの。手元の ps で引くと別の端末に当たりうるので出さない
+      const terminals = vscode.env.remoteName
+        ? []
+        : (await terminalsWithPid()).map(({ terminal, pid }) => ({ pid, name: terminal.name }));
       return {
         ok: true,
         appName: vscode.env.appName,

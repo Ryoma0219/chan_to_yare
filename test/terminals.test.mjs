@@ -68,12 +68,26 @@ test('readEnvs reads the tty and only allowed keys', async () => {
   assert.deepEqual(envs.get(102), { env: { CMUX_SURFACE_ID: SURFACE }, tty: null });
 });
 
-test('identifyAll keeps every candidate in order, with the tty', () => {
-  const env = { CMUX_SURFACE_ID: SURFACE, TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
+test('identifyAll keeps the tty with each candidate', () => {
+  const env = { TERM_PROGRAM: 'vscode', TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
   assert.deepEqual(identifyAll(env, '/dev/ttys009'), [
     { backend: 'tmux', key: `%7@${SOCKET}`, tty: '/dev/ttys009' },
-    { backend: 'cmux', key: SURFACE, tty: '/dev/ttys009' },
+    { backend: 'vscode', key: '/dev/ttys009', tty: '/dev/ttys009' },
   ]);
+});
+
+test('identify: a cmux surface inside a tmux pane is never used', () => {
+  // tmux のペインのプロセスに残る CMUX_SURFACE_ID は、tmux サーバー (や、それを起動した VS Code) を
+  // 起動した cmux のタブのもの。tmux の一覧が取れなかったときにそこへ打ち込まないよう、候補にしない
+  const env = { TERM_PROGRAM: 'tmux', CMUX_SURFACE_ID: SURFACE, TMUX: `${SOCKET},1,0`, TMUX_PANE: '%7' };
+  assert.deepEqual(identifyAll(env, '/dev/ttys009').map((r) => r.backend), ['tmux']);
+  assert.equal(cmux.identify(env), null);
+});
+
+test('tmux listTabs returns null when no server answered, so the last list is kept', async () => {
+  const { run } = recorder(null);
+  assert.equal(await tmux.listTabs(run, [`%1@${SOCKET}`]), null);
+  assert.deepEqual(await tmux.listTabs(run, []), new Map());
 });
 
 test('a tmux pane only matches a process on the same tty', () => {

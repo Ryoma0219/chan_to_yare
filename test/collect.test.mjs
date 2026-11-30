@@ -97,3 +97,23 @@ test('a VS Code session never falls back to the cmux tab it was started from', a
   assert.deepEqual(await c.sendMemo('s-stale', 'hi'), { ok: false, reason: 'vscode-no-companion' });
   assert.deepEqual(pasted, []);
 });
+
+test('tmux in a VS Code terminal never falls back to the cmux tab it was started from', async () => {
+  writeSession('s-tmux');
+  const SURFACE = '0A1B2C3D-0000-4000-8000-000000000001';
+  const pasted = [];
+  const terminals = await import('../lib/terminals/index.mjs');
+  const real = Object.fromEntries(terminals.BACKENDS.map((b) => [b.id, b]));
+  const cmuxLike = { ...real.cmux, available: () => true, listTabs: async () => new Map([[SURFACE, { id: SURFACE, title: 'origin' }]]), paste: async (r, t, x) => (pasted.push(x), true), pressEnter: async () => true };
+  // tmux の一覧が一時的に取れない
+  const tmuxLike = { ...real.tmux, available: () => true, listTabs: async () => null };
+  const run = async (cmd, args) =>
+    cmd === 'ps' && args[0] === 'eww'
+      ? ` ${process.pid} ttys005  claude TERM_PROGRAM=tmux TMUX=/private/tmp/tmux-501/default,1,0 TMUX_PANE=%3 CMUX_SURFACE_ID=${SURFACE}\n`
+      : '';
+  const c = new Collector({ run, backends: [tmuxLike, cmuxLike], tabsTtlMs: 0 });
+  const { sessions } = await c.snapshot();
+  assert.equal(sessions[0].tab, null);
+  assert.deepEqual(await c.sendMemo('s-tmux', 'hi'), { ok: false, reason: 'tab-not-found' });
+  assert.deepEqual(pasted, []);
+});

@@ -26,8 +26,34 @@ test('list prefers a saved workspace file and ignores an untitled one', async ()
   const fake = fakeVscode();
   fake.vscode.workspace.workspaceFile = { fsPath: '/w/x.code-workspace', scheme: 'file' };
   assert.equal((await handlerFor(fake).handle({ token: TOKEN, op: 'list' })).workspace, '/w/x.code-workspace');
-  fake.vscode.workspace.workspaceFile = { fsPath: '/Untitled-1', scheme: 'untitled' };
-  assert.equal((await handlerFor(fake).handle({ token: TOKEN, op: 'list' })).workspace, '/w');
+});
+
+// code -r <パス> は、そのパスを開いているウィンドウがなければ、最後に使ったウィンドウの中身を置き換える。
+// 確実にそのウィンドウへ移れるパスでなければ返さない (サーバーは open -a に切り替える)
+test('list gives no workspace when code -r could not find this window', async () => {
+  const folder = (fsPath, scheme = 'file') => ({ uri: { fsPath, scheme } });
+  const cases = [
+    ['untitled multi-root', { fsPath: '/Untitled-1', scheme: 'untitled' }, [folder('/a'), folder('/b')]],
+    ['untitled with one folder', { fsPath: '/Untitled-1', scheme: 'untitled' }, [folder('/a')]],
+    ['two folders', undefined, [folder('/a'), folder('/b')]],
+    ['remote folder', undefined, [folder('/home/me/w', 'vscode-remote')]],
+    ['no folder', undefined, undefined],
+  ];
+  for (const [label, workspaceFile, workspaceFolders] of cases) {
+    const fake = fakeVscode();
+    fake.vscode.workspace.workspaceFile = workspaceFile;
+    fake.vscode.workspace.workspaceFolders = workspaceFolders;
+    assert.equal((await handlerFor(fake).handle({ token: TOKEN, op: 'list' })).workspace, null, label);
+  }
+});
+
+test('a remote window lists no terminals', async () => {
+  // リモート (SSH、Dev Containers) の端末の pid はリモートのもの。手元の ps で引くと別の端末に当たりうる
+  const fake = fakeVscode();
+  fake.vscode.env.remoteName = 'ssh-remote';
+  const res = await handlerFor(fake).handle({ token: TOKEN, op: 'list' });
+  assert.deepEqual(res.terminals, []);
+  assert.equal(res.workspace, null);
 });
 
 test('rejects a wrong or missing token and types nothing', async () => {

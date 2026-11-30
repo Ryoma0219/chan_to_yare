@@ -112,9 +112,11 @@ exchange, and analytics. Their Open, Send, and Exit buttons are disabled.
   the `CMUX_SURFACE_ID` of the tab that started the tmux server, which is
   not where the pane is shown now. VS Code started from a cmux tab passes
   that tab's `CMUX_SURFACE_ID` to its own terminals in the same way, so
-  cmux ignores the marker in any process with `TERM_PROGRAM=vscode`.
-  Otherwise a note for a VS Code session whose extension is not running
-  would be typed into the cmux tab VS Code was started from.
+  cmux ignores the marker in any process with `TERM_PROGRAM=vscode` or
+  `TMUX`. Otherwise a note for a session whose VS Code extension is not
+  running, or whose tmux list failed for a moment, would be typed into the
+  cmux tab that started VS Code or the tmux server. When no tmux server
+  answers `list-panes`, the last list is kept.
 - A tmux pane only counts when its `#{pane_tty}` is the session
   process's tty. Apps started from a pane (an editor's terminal, for
   example) inherit `TMUX` and `TMUX_PANE`, and without this check a note
@@ -147,6 +149,13 @@ with the window (`onStartupFinished`).
   runs on the same tty even when started through `npx` or a wrapper.
 - A socket that does not answer within a second (a crashed window) is
   skipped and left in place.
+- Open brings the window to the front with `<appRoot>/bin/code -r
+  <workspace>` only when the window has a saved `.code-workspace` or
+  exactly one local folder. For anything else (an untitled multi-root
+  workspace, a remote folder) `code -r` would replace another window's
+  folder, so it falls back to `open -a`.
+- Remote windows (SSH, Dev Containers) list no terminals: their shell pids
+  belong to the remote machine and could match a local process.
 - A session whose process has `TERM_PROGRAM=vscode` but no reachable
   terminal shows "Run ./install.sh, then reload the VS Code window"
   instead of "No terminal tab found".
