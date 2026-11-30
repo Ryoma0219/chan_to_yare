@@ -39,8 +39,8 @@ elif ! gh auth status >/dev/null 2>&1; then
 fi
 
 # 5. launchd に渡す node の実体と PATH
-# nodenv などのシムは launchd から動かないので、実行中の node 自身のパスを使う
-NODE="$(node -p process.execPath)"
+# nodenv などのシムは launchd から動かないので実体を、Homebrew は brew upgrade で消えないリンクを使う
+NODE="$(node bin/node-path.mjs "$(command -v node)")"
 SERVER_PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 for bin in gh tmux; do
   dir="$(dirname "$(command -v "$bin" 2>/dev/null || echo /nonexistent/x)")"
@@ -71,11 +71,18 @@ launchctl bootstrap "$DOMAIN" "$PLIST"
 say "wait for http://127.0.0.1:$PORT/"
 ok=""
 for _ in $(seq 1 60); do
-  if curl -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && [[ -s "$TOKEN" ]]; then ok=1; break; fi
+  # http_proxy などが設定されていても 127.0.0.1 へは直接つなぐ
+  if curl --noproxy '*' --max-time 2 -fsS -o /dev/null "http://127.0.0.1:$PORT/" 2>/dev/null && [[ -s "$TOKEN" ]]; then ok=1; break; fi
   sleep 0.25
 done
 if [[ -z "$ok" ]]; then
+  # 起動に失敗したジョブを残すと、ログインのたびに再起動を繰り返す
+  launchctl bootout "$DOMAIN/$LABEL" 2>/dev/null || true
   tail -n 20 "$LOG" >&2 || true
+  case "$REPO/" in
+    "$HOME/Documents/"*|"$HOME/Desktop/"*|"$HOME/Downloads/"*|"$HOME/Library/Mobile Documents/"*)
+      warn "書類・デスクトップ・ダウンロード・iCloud Drive の下は、macOS の保護で launchd から読めないことがあります。~/src などに clone し直してください" ;;
+  esac
   die "サーバーが起動しませんでした。ログ: $LOG"
 fi
 

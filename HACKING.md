@@ -26,7 +26,7 @@ dependencies.
 | `macos/ChanToYare.swift` | The macOS app: a WKWebView window, Dock badge, notifications, sound, and menus                |
 | `macos/build.sh`         | Builds `~/Applications/Chan to Yare.app` with `swiftc` and signs it ad hoc                    |
 | `launchd/`               | The template of the LaunchAgent that keeps the server running                                 |
-| `lib/launchd.mjs`        | Fills the LaunchAgent template; `bin/render-plist.mjs` is its command line for `install.sh`   |
+| `lib/launchd.mjs`        | Fills the LaunchAgent template and picks the node path; `bin/render-plist.mjs` and `bin/node-path.mjs` are their command lines for `install.sh` |
 | `install.sh`             | Checks prerequisites, registers the server with launchd, and builds and opens the app         |
 | `uninstall.sh`           | Removes the launchd job, its plist, and the app, and keeps `~/.config/cc-dashboard/`          |
 | `demo/`                  | A server that serves the UI with dummy data, for the README screenshots                       |
@@ -410,8 +410,12 @@ and restarts it if it exits. `install.sh` writes it to
 `~/Library/LaunchAgents/` from `launchd/com.ryoma0219.cc-dashboard.plist.template`,
 filling in these values:
 
-- The node path is `node -p process.execPath`, the real binary. Version
-  manager shims such as nodenv do not work under launchd.
+- The node path comes from `bin/node-path.mjs`. When `command -v node` is
+  a link to the running node, such as Homebrew's `/opt/homebrew/bin/node`,
+  the link is kept, because `brew upgrade` removes the versioned folder it
+  points to. Otherwise it is the real binary, because version manager shims
+  such as nodenv do not work under launchd. After switching to another
+  Node version with nvm, nodenv or volta, run `./install.sh` again.
 - The repository is the folder `install.sh` lives in. If you move it, run
   `./install.sh` again.
 - `PATH` is `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
@@ -423,7 +427,10 @@ filling in these values:
 
 `install.sh` stops if another process listens on port 7878, such as a
 server you started by hand, because the launchd job would keep failing to
-bind and restarting.
+bind and restarting. If the server does not answer within 15 seconds, it
+removes the job again and prints the end of the log. A clone under
+`~/Documents`, `~/Desktop`, `~/Downloads` or iCloud Drive may be blocked
+by macOS privacy protection, so it suggests cloning elsewhere.
 
 ```sh
 launchctl print gui/$(id -u)/com.ryoma0219.cc-dashboard

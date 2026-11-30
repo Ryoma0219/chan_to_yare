@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import { LABEL, renderPlist } from '../lib/launchd.mjs';
+import { LABEL, renderPlist, pickNodePath } from '../lib/launchd.mjs';
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
 const template = fs.readFileSync(path.join(root, 'launchd', `${LABEL}.plist.template`), 'utf8');
@@ -57,4 +57,36 @@ test('CLI prints the filled template', () => {
   const out = execFileSync(process.execPath, [path.join(root, 'bin', 'render-plist.mjs'),
     '--node', '/n/node', '--repo', '/r', '--log', '/l.log', '--path', '/bin'], { encoding: 'utf8' });
   assert.equal(out, renderPlist(template, values));
+});
+
+const tmpDir = () => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ccd-node-')));
+
+test('pickNodePath keeps a symlink that points at the running node (Homebrew)', () => {
+  const d = tmpDir();
+  const real = path.join(d, 'Cellar', 'node', '25.8.2', 'bin', 'node');
+  fs.mkdirSync(path.dirname(real), { recursive: true });
+  fs.writeFileSync(real, '');
+  const link = path.join(d, 'bin', 'node');
+  fs.mkdirSync(path.dirname(link));
+  fs.symlinkSync(real, link);
+  assert.equal(pickNodePath(link, real), link);
+});
+
+test('pickNodePath uses the real binary behind a shim script (nodenv)', () => {
+  const d = tmpDir();
+  const shim = path.join(d, 'shims', 'node');
+  fs.mkdirSync(path.dirname(shim));
+  fs.writeFileSync(shim, '#!/bin/bash\nexec nodenv exec node "$@"\n');
+  const real = path.join(d, 'versions', '22', 'bin', 'node');
+  assert.equal(pickNodePath(shim, real), real);
+});
+
+test('pickNodePath falls back to the real binary when the command is missing', () => {
+  assert.equal(pickNodePath('', '/x/node'), '/x/node');
+  assert.equal(pickNodePath('/nope/node', '/x/node'), '/x/node');
+});
+
+test('node-path CLI prints the running node when given no command', () => {
+  const out = execFileSync(process.execPath, [path.join(root, 'bin', 'node-path.mjs'), ''], { encoding: 'utf8' });
+  assert.equal(out.trim(), process.execPath);
 });
