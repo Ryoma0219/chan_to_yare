@@ -24,13 +24,29 @@ function workspacePath(vscode) {
   return vscode.workspace.workspaceFolders?.[0]?.uri.fsPath ?? null;
 }
 
+// シェルがまだ起動していない端末の processId は、起動するまで決まらない
+// (信頼されていないワークスペースで、信頼するかを聞かれている間など)。待ちすぎると応答が止まる
+function pidOf(terminal, timeoutMs) {
+  let timer;
+  return Promise.race([
+    Promise.resolve(terminal.processId).then((pid) => (isPid(pid) ? pid : null)),
+    new Promise((resolve) => {
+      timer = setTimeout(() => resolve(null), timeoutMs);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
 // token は呼ぶたびにトークンファイルを読み直す関数 (拡張より後にトークンができることがある)
-function createHandler({ vscode, token, fs = nodeFs }) {
+function createHandler({ vscode, token, fs = nodeFs, pidTimeoutMs = 300 }) {
+  // 端末ごとの pid。全端末を並べて待つので、待つのは最長でも pidTimeoutMs だけ
+  async function terminalsWithPid() {
+    const terminals = [...vscode.window.terminals];
+    const pids = await Promise.all(terminals.map((t) => pidOf(t, pidTimeoutMs)));
+    return terminals.map((t, i) => ({ terminal: t, pid: pids[i] })).filter((x) => x.pid != null);
+  }
+
   async function findTerminal(pid) {
-    for (const t of vscode.window.terminals) {
-      if ((await t.processId) === pid) return t;
-    }
-    return null;
+    return (await terminalsWithPid()).find((x) => x.pid === pid)?.terminal ?? null;
   }
 
   async function withTerminal(req, fn) {
@@ -43,11 +59,7 @@ function createHandler({ vscode, token, fs = nodeFs }) {
 
   const ops = {
     async list() {
-      const terminals = [];
-      for (const t of vscode.window.terminals) {
-        const pid = await t.processId;
-        if (isPid(pid)) terminals.push({ pid, name: t.name });
-      }
+      const terminals = (await terminalsWithPid()).map(({ terminal, pid }) => ({ pid, name: terminal.name }));
       return {
         ok: true,
         appName: vscode.env.appName,
@@ -80,7 +92,7 @@ function createHandler({ vscode, token, fs = nodeFs }) {
       const t = vscode.window.createTerminal({ name, cwd });
       t.show(false);
       t.sendText(command, true);
-      return { ok: true, pid: await t.processId };
+      return { ok: true, pid: await pidOf(t, pidTimeoutMs) };
     },
   };
 

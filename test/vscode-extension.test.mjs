@@ -164,3 +164,25 @@ test('a stale socket file is replaced', async (t) => {
   t.after(() => (server.close(), fs.rmSync(base, { recursive: true, force: true })));
   assert.equal(await ask(sock, '{}\n'), '{"ok":true}\n');
 });
+
+test('list skips a terminal whose shell has not started yet', async () => {
+  const fake = fakeVscode({ terminals: [[null, 'starting'], [12, 'claude']] });
+  const started = Date.now();
+  const res = await createHandler({ vscode: fake.vscode, token: () => TOKEN, pidTimeoutMs: 50 }).handle({ token: TOKEN, op: 'list' });
+  assert.ok(Date.now() - started < 1000);
+  assert.deepEqual(res.terminals, [{ pid: 12, name: 'claude' }]);
+});
+
+test('enter still finds a terminal behind one that has not started', async () => {
+  const fake = fakeVscode({ terminals: [[null, 'starting'], [12, 'claude']] });
+  const res = await createHandler({ vscode: fake.vscode, token: () => TOKEN, pidTimeoutMs: 50 }).handle({ token: TOKEN, op: 'enter', pid: 12 });
+  assert.deepEqual(res, { ok: true });
+});
+
+test('launch answers even before the new shell has a pid', async () => {
+  const fake = fakeVscode({ nextPid: null });
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccd-launch-'));
+  const res = await createHandler({ vscode: fake.vscode, token: () => TOKEN, pidTimeoutMs: 50 }).handle({ token: TOKEN, op: 'launch', name: 'n', cwd: dir, command: 'claude' });
+  assert.deepEqual(res, { ok: true, pid: null });
+  assert.deepEqual(fake.sent.get('pending'), [['claude', true]]);
+});

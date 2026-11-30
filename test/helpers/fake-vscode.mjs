@@ -4,12 +4,13 @@ export function fakeVscode({ terminals = [[11, 'zsh'], [12, 'claude']], folder =
   const shown = [];
   const created = [];
   const term = (pid, name) => {
-    sent.set(pid, []);
+    sent.set(pid ?? 'pending', []);
     return {
       name,
-      processId: Promise.resolve(pid),
-      show: (preserveFocus) => shown.push([pid, preserveFocus]),
-      sendText: (text, addNewLine) => sent.get(pid).push([text, addNewLine]),
+      // pid が null の端末は、シェルがまだ起動していない (processId がいつまでも決まらない)
+      processId: pid == null ? new Promise(() => {}) : Promise.resolve(pid),
+      show: (preserveFocus) => shown.push([pid ?? 'pending', preserveFocus]),
+      sendText: (text, addNewLine) => sent.get(pid ?? 'pending').push([text, addNewLine]),
     };
   };
   const vscode = {
