@@ -111,7 +111,10 @@ exchange, and analytics. Their Open, Send, and Exit buttons are disabled.
 - The order is tmux, VS Code, cmux. A pane's processes can carry
   the `CMUX_SURFACE_ID` of the tab that started the tmux server, which is
   not where the pane is shown now. VS Code started from a cmux tab passes
-  that tab's `CMUX_SURFACE_ID` to its own terminals in the same way.
+  that tab's `CMUX_SURFACE_ID` to its own terminals in the same way, so
+  cmux ignores the marker in any process with `TERM_PROGRAM=vscode`.
+  Otherwise a note for a VS Code session whose extension is not running
+  would be typed into the cmux tab VS Code was started from.
 - A tmux pane only counts when its `#{pane_tty}` is the session
   process's tty. Apps started from a pane (an editor's terminal, for
   example) inherit `TMUX` and `TMUX_PANE`, and without this check a note

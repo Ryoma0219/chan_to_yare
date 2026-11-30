@@ -273,9 +273,13 @@ test('identify: vscode needs TERM_PROGRAM and a tty', () => {
   assert.deepEqual(identifyAll({ TERM_PROGRAM: 'tmux' }, '/dev/ttys005'), []);
 });
 
-test('identify: a stale cmux surface inside VS Code comes after vscode', () => {
+test('identify: a cmux surface inherited by a VS Code terminal is never used', () => {
+  // cmux から起動した VS Code の端末には、起動元のタブの CMUX_SURFACE_ID が残る。
+  // それを候補に残すと、拡張とつながらないときに起動元の cmux のタブへ打ち込んでしまう
   const refs = identifyAll({ TERM_PROGRAM: 'vscode', CMUX_SURFACE_ID: SURFACE }, '/dev/ttys005');
-  assert.deepEqual(refs.map((r) => r.backend), ['vscode', 'cmux']);
+  assert.deepEqual(refs.map((r) => r.backend), ['vscode']);
+  assert.equal(cmux.identify({ TERM_PROGRAM: 'vscode', CMUX_SURFACE_ID: SURFACE }), null);
+  assert.equal(cmux.identify({ TERM_PROGRAM: 'ghostty', CMUX_SURFACE_ID: SURFACE }), SURFACE);
 });
 
 test('vscode is available only while a window listens', async (t) => {
