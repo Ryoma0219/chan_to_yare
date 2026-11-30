@@ -78,8 +78,31 @@ The name is Japanese for "do it properly."
 
 ## Install
 
-You need macOS, Node 20 or later, and Claude Code.
-The PRs view also needs the [GitHub CLI](https://cli.github.com) signed in.
+You need an Apple Silicon Mac, Node 20 or later, the Xcode Command Line
+Tools (`xcode-select --install`), and Claude Code. The PRs view also needs
+the [GitHub CLI](https://cli.github.com) signed in.
+
+```sh
+git clone git@github.com:Ryoma0219/chan_to_yare.git
+cd chan_to_yare
+./install.sh
+```
+
+`install.sh` registers the server with launchd, builds
+`~/Applications/Chan to Yare.app`, and opens it. From then on both start
+when you log in. The app shows notifications and a Dock badge when a
+session starts waiting on you.
+
+- To update, run `git pull && ./install.sh`.
+- If you move the cloned folder, run `./install.sh` again.
+- To remove it, run `./uninstall.sh`. Your token and settings in
+  `~/.config/cc-dashboard/` stay.
+
+The dashboard's data is locked to people who hold its token
+(`~/.config/cc-dashboard/token`, created on first start). The app passes
+it for you. To open the dashboard in a browser instead, run `npm run open`.
+The browser keeps the token afterwards, so later you can open
+`http://127.0.0.1:7878` directly.
 
 Sessions in any terminal show up on the board. Jumping to a session,
 sending it a note, ending it, and opening new sessions need one of these:
@@ -94,28 +117,7 @@ New sessions open in the terminal with the most running sessions. To pick
 one, write `{ "launcher": "tmux" }` (or `"cmux"`) to
 `~/.config/cc-dashboard/config.json`.
 
-```sh
-git clone git@github.com:Ryoma0219/chan_to_yare.git
-cd chan_to_yare
-node server.mjs   # serves http://127.0.0.1:7878
-npm run open      # in another terminal: opens the dashboard in your browser
-```
-
-The dashboard's data is locked to people who hold its token
-(`~/.config/cc-dashboard/token`, created on first start). `npm run open`
-and the macOS app pass it for you. The browser keeps it afterwards, so
-later you can open `http://127.0.0.1:7878` directly.
-
-To keep the server running in the background and open the dashboard as a
-native app with a Dock badge and notifications:
-
-```sh
-cp launchd/com.ryoma0219.cc-dashboard.plist ~/Library/LaunchAgents/   # edit the paths first
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ryoma0219.cc-dashboard.plist
-./macos/build.sh --open   # builds ~/Applications/Chan to Yare.app
-```
-
-See [HACKING.md](HACKING.md) for details.
+To run the server by hand while developing, see [HACKING.md](HACKING.md).
 
 ## Usage
 

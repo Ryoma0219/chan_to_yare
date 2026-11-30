@@ -1,7 +1,7 @@
 // Chan to Yare.app
 //
 // http://127.0.0.1:7878/ (cc-dashboard のサーバー) を WKWebView 1枚で開く Mac アプリ。
-// サーバーは LaunchAgent (com.ryoma0219.cc-dashboard) が動かしていて、このアプリは表示と
+// サーバーは LaunchAgent (dev.chan-to-yare.server) が動かしていて、このアプリは表示と
 // macOS との橋渡し (Dock のバッジ・通知・音・ログイン時の起動) だけを受け持つ。
 //
 // ページとの橋渡しは WKScriptMessageHandler "ccd":
@@ -579,8 +579,8 @@ let errorPage = """
 <main>
   <h1>Server is not running</h1>
   <p><span class="dot"></span>Could not reach <code>http://127.0.0.1:7878</code>. Trying again every 3 seconds.</p>
-  <pre><code>launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ryoma0219.cc-dashboard.plist
-launchctl kickstart -k gui/$(id -u)/com.ryoma0219.cc-dashboard</code></pre>
+  <pre><code>launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/dev.chan-to-yare.server.plist
+launchctl kickstart -k gui/$(id -u)/dev.chan-to-yare.server</code></pre>
   <button type="button" id="retry">Retry now</button>
 </main>
 <script>
