@@ -231,6 +231,13 @@ test('handoff prompt keeps log-derived values on one line', () => {
   assert.ok(p.includes('PR title X'));
 });
 
+test('handoff does not start in plan mode', async () => {
+  const st = mk({ n: 1, title: 'T', startCwd: '/h/repo' });
+  const a = recorder();
+  await launchHandoff({ st, transcript: st.file, prInfo: noPr, run: a.run, launcher: CMUX, exists: everything, dir: tmp() });
+  assert.ok(!flag(a.calls[0].args, '--command').includes('--permission-mode'));
+});
+
 test('handoff prompt asks to wait for instructions before reading the log', () => {
   const p = buildHandoffPrompt(mk({ n: 1 }), { transcript: '/p/x.jsonl', prInfo: noPr });
   assert.match(p, /指示を待/);

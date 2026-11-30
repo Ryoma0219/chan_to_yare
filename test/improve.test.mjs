@@ -57,7 +57,7 @@ test('command never contains user text', async () => {
   assert.equal(calls.length, 1);
   const command = flag(calls[0].args, '--command');
   // 先頭の空白は ~/.zsh/cmux-claude-resume.zsh のカウントダウンに 1 キー目を食わせるため
-  assert.match(command, /^ claude "\$\(cat '[^']+\.md'\)"$/);
+  assert.match(command, /^ claude --permission-mode plan "\$\(cat '[^']+\.md'\)"$/);
   for (const part of ["it's", '$(rm', '`x`', 'next']) assert.ok(!command.includes(part), part);
   const file = command.match(/cat '([^']+)'/)[1];
   assert.equal(path.dirname(file), dir);
@@ -83,7 +83,7 @@ test('terminal failure returns a command to run by hand', async () => {
   const res = await launchImprove({ text: 'x', run, launcher: CMUX, dir: tmp() });
   assert.equal(res.ok, false);
   assert.equal(res.reason, 'terminal-failed');
-  assert.match(res.command, /^cd '[^']+\/\.claude' && claude "\$\(cat '[^']+\.md'\)"$/);
+  assert.match(res.command, /^cd '[^']+\/\.claude' && claude --permission-mode plan "\$\(cat '[^']+\.md'\)"$/);
 });
 
 test('no terminal: nothing runs and the command comes back', async () => {
@@ -91,11 +91,20 @@ test('no terminal: nothing runs and the command comes back', async () => {
   const res = await launchImprove({ text: 'x', run, launcher: null, dir: tmp() });
   assert.equal(calls.length, 0);
   assert.equal(res.reason, 'no-terminal');
-  assert.ok(res.command.includes('claude "$(cat'));
+  assert.ok(res.command.includes('claude --permission-mode plan "$(cat'));
 });
 
 test('improveCommand rejects quote in path', () => {
   assert.throws(() => improveCommand("/a'b.md"));
+});
+
+test('improveCommand starts in plan mode only when asked', () => {
+  assert.equal(improveCommand('/a/b.md'), ` claude "$(cat '/a/b.md')"`);
+  assert.equal(improveCommand('/a/b.md', { plan: true }), ` claude --permission-mode plan "$(cat '/a/b.md')"`);
+});
+
+test('prompt asks for approval before changing anything', () => {
+  assert.match(buildImprovePrompt({ text: 'X' }), /承認を得てから直して/);
 });
 
 test('old prompt files are swept on launch', async () => {

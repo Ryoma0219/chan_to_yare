@@ -262,8 +262,14 @@ The request text never reaches a shell. The server writes it to
 minutes) and types only a fixed command into the new workspace:
 
 ```sh
- claude "$(cat '/Users/you/.cache/cc-dashboard/improve/<random>.md')"
+ claude --permission-mode plan "$(cat '/Users/you/.cache/cc-dashboard/improve/<random>.md')"
 ```
+
+The session starts in plan mode. Its job is to change CLAUDE.md, settings,
+hooks, and skills, and it may read a conversation log that holds text from
+web pages or issues. Plan mode keeps it from writing files or running
+commands until you approve the plan, so instructions planted in that log
+cannot change your settings on their own.
 
 The leading space is deliberate. A new shell may show a countdown offering
 to resume an earlier session in the same directory, and that countdown
@@ -539,6 +545,8 @@ sessions, so it is locked down:
 - Values taken from conversation logs are embedded in the Improve Claude
   prompt and the Hand off brief as single lines and marked as data, not
   instructions.
+- Improve Claude starts in plan mode, so nothing it reads in a log can
+  change settings, hooks, or CLAUDE.md before you approve the plan.
 - PR links from conversation logs are kept only if they look like
   `https://github.com/<owner>/<repo>/pull/<n>`.
 - `~/.cache/cc-dashboard/github.json` (PR titles and file paths, including
