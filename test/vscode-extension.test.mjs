@@ -1,0 +1,145 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const { createHandler } = require('../vscode/handler.js');
+
+const TOKEN = 'a'.repeat(64);
+
+// VS Code の API のうち、拡張が使うところだけを真似る。端末に打たれた文字を記録する
+export function fakeVscode({ terminals = [[11, 'zsh'], [12, 'claude']], folder = '/w', focused = true, nextPid = 99 } = {}) {
+  const sent = new Map();
+  const shown = [];
+  const created = [];
+  const term = (pid, name) => {
+    sent.set(pid, []);
+    return {
+      name,
+      processId: Promise.resolve(pid),
+      show: (preserveFocus) => shown.push([pid, preserveFocus]),
+      sendText: (text, addNewLine) => sent.get(pid).push([text, addNewLine]),
+    };
+  };
+  const vscode = {
+    window: {
+      terminals: terminals.map(([pid, name]) => term(pid, name)),
+      state: { focused },
+      createTerminal: (opts) => {
+        created.push(opts);
+        const t = term(nextPid, opts.name);
+        vscode.window.terminals.push(t);
+        return t;
+      },
+    },
+    workspace: {
+      workspaceFile: undefined,
+      workspaceFolders: folder ? [{ uri: { fsPath: folder, scheme: 'file' } }] : undefined,
+    },
+    env: { appName: 'Visual Studio Code', appRoot: '/Applications/Visual Studio Code.app/Contents/Resources/app' },
+  };
+  return { vscode, sent, shown, created };
+}
+
+const handlerFor = (fake) => createHandler({ vscode: fake.vscode, token: () => TOKEN });
+
+test('list returns terminals with their shell pids', async () => {
+  const res = await handlerFor(fakeVscode()).handle({ token: TOKEN, op: 'list' });
+  assert.equal(res.ok, true);
+  assert.deepEqual(res.terminals, [{ pid: 11, name: 'zsh' }, { pid: 12, name: 'claude' }]);
+  assert.equal(res.workspace, '/w');
+  assert.equal(res.focused, true);
+  assert.equal(res.appName, 'Visual Studio Code');
+});
+
+test('list prefers a saved workspace file and ignores an untitled one', async () => {
+  const fake = fakeVscode();
+  fake.vscode.workspace.workspaceFile = { fsPath: '/w/x.code-workspace', scheme: 'file' };
+  assert.equal((await handlerFor(fake).handle({ token: TOKEN, op: 'list' })).workspace, '/w/x.code-workspace');
+  fake.vscode.workspace.workspaceFile = { fsPath: '/Untitled-1', scheme: 'untitled' };
+  assert.equal((await handlerFor(fake).handle({ token: TOKEN, op: 'list' })).workspace, '/w');
+});
+
+test('rejects a wrong or missing token and types nothing', async () => {
+  const fake = fakeVscode();
+  const h = handlerFor(fake);
+  assert.deepEqual(await h.handle({ op: 'paste', pid: 11, text: 'x' }), { ok: false, error: 'unauthorized' });
+  assert.deepEqual(await h.handle({ token: 'bad', op: 'paste', pid: 11, text: 'x' }), { ok: false, error: 'unauthorized' });
+  assert.deepEqual(fake.sent.get(11), []);
+});
+
+test('rejects everything when there is no token file', async () => {
+  const fake = fakeVscode();
+  const h = createHandler({ vscode: fake.vscode, token: () => null });
+  assert.deepEqual(await h.handle({ token: null, op: 'list' }), { ok: false, error: 'unauthorized' });
+});
+
+test('paste wraps the text in bracketed paste and does not submit', async () => {
+  const fake = fakeVscode();
+  assert.deepEqual(await handlerFor(fake).handle({ token: TOKEN, op: 'paste', pid: 11, text: 'hello' }), { ok: true });
+  assert.deepEqual(fake.sent.get(11), [['\x1b[200~hello\x1b[201~', false]]);
+  assert.deepEqual(fake.sent.get(12), []);
+});
+
+test('paste refuses control characters', async () => {
+  const fake = fakeVscode();
+  const h = handlerFor(fake);
+  for (const text of ['a\nb', 'a\x1b[201~b', 'a\rb', '', 'x'.repeat(10001)]) {
+    assert.deepEqual(await h.handle({ token: TOKEN, op: 'paste', pid: 11, text }), { ok: false, error: 'bad-request' }, JSON.stringify(text));
+  }
+  assert.deepEqual(fake.sent.get(11), []);
+});
+
+test('enter sends a carriage return', async () => {
+  const fake = fakeVscode();
+  assert.deepEqual(await handlerFor(fake).handle({ token: TOKEN, op: 'enter', pid: 12 }), { ok: true });
+  assert.deepEqual(fake.sent.get(12), [['\r', false]]);
+});
+
+test('focus shows the terminal and takes focus', async () => {
+  const fake = fakeVscode();
+  assert.deepEqual(await handlerFor(fake).handle({ token: TOKEN, op: 'focus', pid: 12 }), { ok: true });
+  assert.deepEqual(fake.shown, [[12, false]]);
+});
+
+test('unknown pid is no-terminal', async () => {
+  const res = await handlerFor(fakeVscode()).handle({ token: TOKEN, op: 'enter', pid: 77 });
+  assert.deepEqual(res, { ok: false, error: 'no-terminal' });
+});
+
+test('a bad pid or op is bad-request', async () => {
+  const h = handlerFor(fakeVscode());
+  assert.deepEqual(await h.handle({ token: TOKEN, op: 'enter', pid: '11' }), { ok: false, error: 'bad-request' });
+  assert.deepEqual(await h.handle({ token: TOKEN, op: 'enter', pid: -1 }), { ok: false, error: 'bad-request' });
+  assert.deepEqual(await h.handle({ token: TOKEN, op: 'close', pid: 11 }), { ok: false, error: 'bad-request' });
+  assert.deepEqual(await h.handle(null), { ok: false, error: 'bad-request' });
+});
+
+test('launch opens a terminal in the folder and runs the command', async () => {
+  const fake = fakeVscode();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccd-launch-'));
+  const res = await handlerFor(fake).handle({ token: TOKEN, op: 'launch', name: 'n', cwd: dir, command: ' claude --resume X' });
+  assert.deepEqual(res, { ok: true, pid: 99 });
+  assert.deepEqual(fake.created, [{ name: 'n', cwd: dir }]);
+  assert.deepEqual(fake.sent.get(99), [[' claude --resume X', true]]);
+  assert.deepEqual(fake.shown, [[99, false]]);
+});
+
+test('launch refuses a relative or missing folder, or a command with a newline', async () => {
+  const fake = fakeVscode();
+  const h = handlerFor(fake);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccd-launch-'));
+  for (const req of [
+    { name: 'n', cwd: 'w', command: 'claude' },
+    { name: 'n', cwd: '/nonexistent/ccd', command: 'claude' },
+    { name: 'n', cwd: dir, command: 'claude\nrm -rf x' },
+    { name: 'n', cwd: dir, command: '' },
+    { name: 'x'.repeat(201), cwd: dir, command: 'claude' },
+  ]) {
+    assert.deepEqual(await h.handle({ token: TOKEN, op: 'launch', ...req }), { ok: false, error: 'bad-request' }, JSON.stringify(req));
+  }
+  assert.deepEqual(fake.created, []);
+});
