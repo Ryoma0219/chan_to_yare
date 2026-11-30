@@ -25,7 +25,10 @@ dependencies.
 | `public/themes.css`      | The color theme, as hues only                                                                 |
 | `macos/ChanToYare.swift` | The macOS app: a WKWebView window, Dock badge, notifications, sound, and menus                |
 | `macos/build.sh`         | Builds `~/Applications/Chan to Yare.app` with `swiftc` and signs it ad hoc                    |
-| `launchd/`               | The LaunchAgent that keeps the server running                                                 |
+| `launchd/`               | The template of the LaunchAgent that keeps the server running                                 |
+| `lib/launchd.mjs`        | Fills the LaunchAgent template; `bin/render-plist.mjs` is its command line for `install.sh`   |
+| `install.sh`             | Checks prerequisites, registers the server with launchd, and builds and opens the app         |
+| `uninstall.sh`           | Removes the launchd job, its plist, and the app, and keeps `~/.config/cc-dashboard/`          |
 | `demo/`                  | A server that serves the UI with dummy data, for the README screenshots                       |
 
 ## Running
@@ -402,19 +405,27 @@ app in System Settings > General > Login Items.
 
 ## Running the server with launchd
 
-`launchd/com.ryoma0219.cc-dashboard.plist` starts the server at login and
-restarts it if it exits. Before copying it to `~/Library/LaunchAgents/`,
-edit the node path, working directory, and log path.
+The LaunchAgent `com.ryoma0219.cc-dashboard` starts the server at login
+and restarts it if it exits. `install.sh` writes it to
+`~/Library/LaunchAgents/` from `launchd/com.ryoma0219.cc-dashboard.plist.template`,
+filling in these values:
 
-- Point `ProgramArguments` at the real node binary. Version manager shims
-  such as nodenv do not work under launchd.
-- Keep `/opt/homebrew/bin` on `PATH` for `gh`.
-- Do not pass `CMUX_*`, `TMUX`, or `TMUX_PANE`. cmux and tmux commands use
-  them as the default target, so a server started from a cmux tab or a
-  tmux pane would act on that tab.
+- The node path is `node -p process.execPath`, the real binary. Version
+  manager shims such as nodenv do not work under launchd.
+- The repository is the folder `install.sh` lives in. If you move it, run
+  `./install.sh` again.
+- `PATH` is `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
+  plus the folders of `gh` and `tmux` when they live elsewhere.
+- The environment has only `PATH`. `CMUX_*`, `TMUX`, and `TMUX_PANE` never
+  reach the server, even when `install.sh` runs inside cmux or tmux. cmux
+  and tmux commands use them as the default target, so the server would
+  act on that tab.
+
+`install.sh` stops if another process listens on port 7878, such as a
+server you started by hand, because the launchd job would keep failing to
+bind and restarting.
 
 ```sh
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.ryoma0219.cc-dashboard.plist
 launchctl print gui/$(id -u)/com.ryoma0219.cc-dashboard
 launchctl kickstart -k gui/$(id -u)/com.ryoma0219.cc-dashboard   # restart after changing server.mjs or lib/
 launchctl bootout gui/$(id -u)/com.ryoma0219.cc-dashboard        # stop (KeepAlive restarts a killed process)
