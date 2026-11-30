@@ -405,9 +405,9 @@ app in System Settings > General > Login Items.
 
 ## Running the server with launchd
 
-The LaunchAgent `com.ryoma0219.cc-dashboard` starts the server at login
+The LaunchAgent `dev.chan-to-yare.server` starts the server at login
 and restarts it if it exits. `install.sh` writes it to
-`~/Library/LaunchAgents/` from `launchd/com.ryoma0219.cc-dashboard.plist.template`,
+`~/Library/LaunchAgents/` from `launchd/dev.chan-to-yare.server.plist.template`,
 filling in these values:
 
 - The node path comes from `bin/node-path.mjs`. When `command -v node` is
@@ -433,9 +433,9 @@ removes the job again and prints the end of the log. A clone under
 by macOS privacy protection, so it suggests cloning elsewhere.
 
 ```sh
-launchctl print gui/$(id -u)/com.ryoma0219.cc-dashboard
-launchctl kickstart -k gui/$(id -u)/com.ryoma0219.cc-dashboard   # restart after changing server.mjs or lib/
-launchctl bootout gui/$(id -u)/com.ryoma0219.cc-dashboard        # stop (KeepAlive restarts a killed process)
+launchctl print gui/$(id -u)/dev.chan-to-yare.server
+launchctl kickstart -k gui/$(id -u)/dev.chan-to-yare.server   # restart after changing server.mjs or lib/
+launchctl bootout gui/$(id -u)/dev.chan-to-yare.server        # stop (KeepAlive restarts a killed process)
 ```
 
 Server logs go to `~/Library/Logs/cc-dashboard.log`.

@@ -9,7 +9,7 @@ set -euo pipefail
 
 cd "$(dirname "$0")"
 REPO="$(pwd -P)"
-LABEL="com.ryoma0219.cc-dashboard"
+LABEL="dev.chan-to-yare.server"
 DOMAIN="gui/$(id -u)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 LOG="$HOME/Library/Logs/cc-dashboard.log"

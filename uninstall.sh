@@ -3,7 +3,7 @@
 # トークンと設定 (~/.config/cc-dashboard/) は残す。何度実行してもよい。
 set -euo pipefail
 
-LABEL="com.ryoma0219.cc-dashboard"
+LABEL="dev.chan-to-yare.server"
 DOMAIN="gui/$(id -u)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 APP="$HOME/Applications/Chan to Yare.app"

@@ -16,7 +16,7 @@
   - node・Xcode Command Line Tools・gh の自動インストール。足りなければ入れ方を表示して止める。
   - ビルド済みアプリの配布（公証に Developer ID が要るため）。
 - アンチゴール
-  - 作者の今の環境（同じラベルで登録済みの launchd ジョブ）を壊すこと。上書きして同じ状態になるのはよい。
+  - 作者の今の環境を壊すこと。旧ラベルのジョブは作者がマージ後に一度だけ手で外す。
   - サーバーの環境変数に `CMUX_*`、`TMUX`、`TMUX_PANE` が入ること（cmux や tmux の中から実行しても）。
 
 ## 検討した作り方
@@ -32,7 +32,7 @@
 
 ## 作り方
 
-- `launchd/com.ryoma0219.cc-dashboard.plist` をテンプレート（`launchd/com.ryoma0219.cc-dashboard.plist.template`）に置き換え、`__NODE__`、`__REPO__`、`__LOG__`、`__PATH__` を埋める。ラベルは今と同じ `com.ryoma0219.cc-dashboard`。
+- 今の launchd の plist をテンプレート（`launchd/dev.chan-to-yare.server.plist.template`）に置き換え、`__NODE__`、`__REPO__`、`__LOG__`、`__PATH__` を埋める。ラベルは `dev.chan-to-yare.server`（配布物に作者名を入れないため、旧 `com.<作者>.cc-dashboard` から変える）。アプリのバンドル ID は変えない（通知の許可などがリセットされるため）。
 - `install.sh`（リポジトリ直下）
   1. `uname -m` が `arm64` でなければ止める。
   2. node 20 以上、`swiftc`（無ければ `xcode-select --install` を案内）を確認する。gh が無いか未ログインなら警告だけ出して続ける（PRs ビュー以外は動く）。
